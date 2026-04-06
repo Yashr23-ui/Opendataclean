@@ -1,0 +1,206 @@
+﻿.\.venv\Scripts\python.exe
+ : Traceback (most recent 
+call last):
+At line:1 char:1
++ .\.venv\Scripts\python.e
+xe -c "import traceback; 
+exec(open('run_local ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo        
+      : NotSpecified: (T  
+  raceback (most recent   
+  call last)::String)     
+[], RemoteException
+    + FullyQualifiedError 
+   Id : NativeCommandErr  
+  or
+ 
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\b
+locks.py", line 1115, in 
+setitem
+    casted = np_can_hold_e
+lement(values.dtype, 
+value)
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\dtypes\cast
+.py", line 1775, in 
+np_can_hold_element
+    raise 
+LossySetitemError
+pandas.errors.LossySetitem
+Error
+
+During handling of the 
+above exception, another 
+exception occurred:
+
+Traceback (most recent 
+call last):
+  File "<string>", line 
+1, in <module>
+    import traceback; exec
+(open('run_local.py').read
+())
+                      ~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^
+  File "<string>", line 
+7, in <module>
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\env\environment.py", 
+line 24, in reset
+    self.task_payload = 
+load_medium_task()
+                        
+~~~~~~~~~~~~~~~~^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\tasks\task_medium.py"
+, line 24, in 
+load_medium_task
+    df = 
+inject_type_errors(df, 
+"age")
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\tasks\task_utils.py",
+ line 20, in 
+inject_type_errors
+    df.loc[idx, column] = 
+df.loc[idx, 
+column].astype(str)
+    ~~~~~~^^^^^^^^^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\indexing.py
+", line 938, in 
+__setitem__
+    iloc._setitem_with_ind
+exer(indexer, value, 
+self.name)
+    ~~~~~~~~~~~~~~~~~~~~~~
+~~~~^^^^^^^^^^^^^^^^^^^^^^
+^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\indexing.py
+", line 1953, in 
+_setitem_with_indexer
+    self._setitem_with_ind
+exer_split_path(indexer, 
+value, name)
+    ~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~^^^^^^^^^^^
+^^^^^^^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\indexing.py
+", line 1997, in _setitem_
+with_indexer_split_path
+    self._setitem_single_c
+olumn(ilocs[0], value, pi)
+    ~~~~~~~~~~~~~~~~~~~~~~
+~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\indexing.py
+", line 2181, in 
+_setitem_single_column
+    self.obj._mgr.column_s
+etitem(loc, 
+plane_indexer, value)
+    ~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~^^^^^^^^^^^^^^^^^^^^
+^^^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\m
+anagers.py", line 1520, 
+in column_setitem
+    new_mgr = 
+col_mgr.setitem((idx,), 
+value)
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\m
+anagers.py", line 604, in 
+setitem
+    return 
+self.apply("setitem", 
+indexer=indexer, 
+value=value)
+           ~~~~~~~~~~^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\m
+anagers.py", line 442, in 
+apply
+    applied = getattr(b, 
+f)(**kwargs)
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\b
+locks.py", line 1118, in 
+setitem
+    nb = self.coerce_to_ta
+rget_dtype(value, 
+raise_on_upcast=True)
+  File "C:\Users\ARPIT DIM
+RI\OneDrive\Desktop\metasc
+aler\.venv\Lib\site-packag
+es\pandas\core\internals\b
+locks.py", line 468, in 
+coerce_to_target_dtype
+    raise 
+TypeError(f"Invalid value 
+'{other}' for dtype 
+'{self.values.dtype}'")
+TypeError: Invalid value 
+'<StringArray>
+['22.0', '35.0', '50.0',  
+  nan, '22.0', '45.0', 
+'45.0',    nan, '29.0',
+ '45.0', '50.0', '50.0', 
+'45.0', '35.0', '45.0', 
+'29.0', '50.0', '22.0',
+ '29.0', '50.0', '50.0', 
+'22.0', '29.0', '29.0', 
+'35.0', '29.0', '29.0',
+ '35.0', '22.0', '29.0', 
+'29.0', '45.0',    nan, 
+'50.0', '35.0', '22.0',
+ '22.0',    nan, '22.0', 
+'35.0', '22.0', '50.0',   
+ nan, '45.0']
+Length: 44, dtype: str' 
+for dtype 'float64'
+
+===== TASK: EASY =====
+Initial Observation:
+{'shape': (110, 4), 'columns': ['employee_id', 'age', 'salary', 'department'], 'dtypes': {'employee_id': 'float64', 'age': 'float64', 'salary': 'float64', 'department': 'str'}, 'missing_per_column': {'employee_id': 11, 'age': 12, 'salary': 11, 'department': 10}, 'total_missing': 44, 'duplicate_rows': 14, 'sample': [{'employee_id': 1.0, 'age': 25.0, 'salary': 30000.0, 'department': 'HR'}, {'employee_id': 2.0, 'age': 30.0, 'salary': 40000.0, 'department': 'Tech'}, {'employee_id': 3.0, 'age': 35.0, 'salary': 50000.0, 'department': 'Sales'}]}
+
+After Action:
+Reward: 0.13352272727272724
+Done: False
+Info: {}
+
+===== TASK: MEDIUM =====
+
