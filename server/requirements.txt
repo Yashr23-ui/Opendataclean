@@ -1,3 +1,4 @@
+openenv-core
 fastapi
 uvicorn[standard]
 websockets

@@ -1,16 +1,22 @@
 # server/app.py
 from __future__ import annotations
-import os
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from typing import Any, Dict
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from typing import Dict
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+try:
+    from openenv.core.env_server import create_fastapi_app
+    OPENENV_AVAILABLE = True
+except ImportError:
+    OPENENV_AVAILABLE = False
 
 from server.environment import OpenDataCleanEnvironment
 from models import DataCleanAction, DataCleanObservation, DataCleanState
 
-# One environment instance per task (simple single-session server)
+# ── Environment registry (one per task) ──────────────────────────────────────
 _envs: Dict[str, OpenDataCleanEnvironment] = {}
 
 def get_env(task: str) -> OpenDataCleanEnvironment:
@@ -18,15 +24,19 @@ def get_env(task: str) -> OpenDataCleanEnvironment:
         _envs[task] = OpenDataCleanEnvironment(task=task)
     return _envs[task]
 
+# ── Create app ────────────────────────────────────────────────────────────────
+if OPENENV_AVAILABLE:
+    # Use official OpenEnv app factory — gives /reset, /step, /state, /ws, /health
+    app = create_fastapi_app(OpenDataCleanEnvironment, DataCleanAction, DataCleanObservation)
+else:
+    app = FastAPI(
+        title="OpenDataClean",
+        description="Tabular data cleaning benchmark — OpenEnv compatible",
+        version="0.1.0",
+    )
 
-app = FastAPI(
-    title="OpenDataClean",
-    description="Tabular data cleaning benchmark — OpenEnv compatible",
-    version="0.1.0",
-)
+# ── Extra endpoints (multi-task support + tasks list) ────────────────────────
 
-
-# ── Health check (hackathon validator pings this) ────────────────────────────
 @app.get("/")
 def root():
     return {"status": "ok", "env": "OpenDataClean", "version": "0.1.0"}
@@ -35,49 +45,6 @@ def root():
 def health():
     return {"status": "ok"}
 
-
-# ── Reset ─────────────────────────────────────────────────────────────────────
-class ResetRequest(BaseModel):
-    task: str = "easy"
-
-@app.post("/reset")
-def reset(req: ResetRequest):
-    env = get_env(req.task)
-    obs = env.reset()
-    return {"observation": obs.model_dump(exclude_none=True)}
-
-
-# ── Step ──────────────────────────────────────────────────────────────────────
-class StepRequest(BaseModel):
-    task: str = "easy"
-    action: DataCleanAction
-
-@app.post("/step")
-def step(req: StepRequest):
-    env = get_env(req.task)
-    try:
-        obs, reward, done = env.step(req.action)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {
-        "observation": obs.model_dump(exclude_none=True),
-        "reward": reward,
-        "done": done,
-    }
-
-
-# ── State ─────────────────────────────────────────────────────────────────────
-class StateRequest(BaseModel):
-    task: str = "easy"
-
-@app.post("/state")
-def state(req: StateRequest):
-    env = get_env(req.task)
-    s = env.state()
-    return s.model_dump(exclude_none=True)
-
-
-# ── Tasks list (for grader enumeration) ───────────────────────────────────────
 @app.get("/tasks")
 def list_tasks():
     return {
@@ -88,7 +55,49 @@ def list_tasks():
         ]
     }
 
+# Multi-task endpoints
+class ResetRequest(BaseModel):
+    task: str = "easy"
+
+class StepRequest(BaseModel):
+    task: str = "easy"
+    action: DataCleanAction
+
+class StateRequest(BaseModel):
+    task: str = "easy"
+
+@app.post("/reset/{task}")
+def reset_task(task: str):
+    try:
+        env = get_env(task)
+        obs = env.reset()
+        return {"observation": obs.model_dump(exclude_none=True)}
+    except Exception as e:
+        import traceback
+        raise HTTPException(status_code=500, detail=f"{str(e)}\n{traceback.format_exc()}")
+
+@app.post("/step/{task}")
+def step_task(task: str, action: DataCleanAction):
+    try:
+        env = get_env(task)
+        obs, reward, done = env.step(action)
+        return {
+            "observation": obs.model_dump(exclude_none=True),
+            "reward": reward,
+            "done": done,
+        }
+    except Exception as e:
+        import traceback
+        raise HTTPException(status_code=400, detail=f"{str(e)}\n{traceback.format_exc()}")
+
+@app.get("/state/{task}")
+def state_task(task: str):
+    try:
+        env = get_env(task)
+        return env.state.model_dump(exclude_none=True)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server.app:app", host="0.0.0.0", port=8000, reload=False)
+    uvicorn.run(app, host="0.0.0.0", port=8000)
