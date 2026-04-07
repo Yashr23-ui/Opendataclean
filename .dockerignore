@@ -1,0 +1,9 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+.env
+run_out*.txt
+run_output.txt
+test_diag.py
+run_local.py

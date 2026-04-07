@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+websockets
+pandas
+numpy
+python-dotenv
+openai
+pydantic>=2.0

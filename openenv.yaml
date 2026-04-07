@@ -1,0 +1,45 @@
+name: OpenDataClean
+version: "0.1.0"
+description: "Tabular data cleaning benchmark for autonomous AI agents"
+author: your-hf-username
+license: MIT
+
+tasks:
+  - id: easy
+    description: "Handle missing values and remove duplicates in an employee dataset"
+    difficulty: easy
+    max_steps: 15
+    reward_threshold: 0.7
+
+  - id: medium
+    description: "Fix type errors, normalize categories, standardize dates in customer data"
+    difficulty: medium
+    max_steps: 15
+    reward_threshold: 0.6
+
+  - id: hard
+    description: "Clean and reconcile a multi-table business dataset (customers + sales)"
+    difficulty: hard
+    max_steps: 15
+    reward_threshold: 0.5
+
+action_space:
+  type: structured
+  schema: DataCleanAction
+  actions:
+    - drop_duplicates
+    - drop_missing_rows
+    - fill_missing
+    - cast_type
+    - normalize_category
+    - standardize_date
+    - remove_outliers
+    - select_table
+    - done
+
+observation_space:
+  type: structured
+  schema: DataCleanObservation
+
+reward_range: [-1.0, 1.0]
+entry_point: "server.app:app"

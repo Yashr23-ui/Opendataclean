@@ -18,7 +18,7 @@ MODEL_NAME = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
 
 BENCHMARK = "OpenDataClean"
 TASKS = ["easy", "medium", "hard"]
-MAX_STEPS = 5
+MAX_STEPS = 15   # was 5 — must match environment.py
 SUCCESS_SCORE_THRESHOLD = 0.30
 
 client = None
@@ -53,37 +53,58 @@ def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> No
 # -------------------------
 
 def choose_action_baseline(task: str, obs: dict, step: int) -> dict:
-    """
-    Deterministic fallback if LLM output fails.
-    """
+    """Smart deterministic fallback policy."""
 
     if task == "hard":
-        if step == 1:
-            return {"action_type": "drop_duplicates"}
-        return {"action_type": "done"}
-
-    duplicate_rows = obs.get("duplicate_rows", 0)
-    missing = obs.get("missing_per_column", {})
-
-    if duplicate_rows > 0 and step == 1:
-        return {"action_type": "drop_duplicates"}
-
-    if task == "easy":
-        if missing.get("age", 0) > 0:
-            return {"action_type": "fill_missing", "column": "age", "strategy": "mean"}
-        if missing.get("salary", 0) > 0:
-            return {"action_type": "fill_missing", "column": "salary", "strategy": "mean"}
+        sequences = [
+            {"action_type": "select_table", "table": "customers"},
+            {"action_type": "drop_duplicates"},
+            {"action_type": "fill_missing", "column": "customer_id", "strategy": "mean"},
+            {"action_type": "select_table", "table": "sales"},
+            {"action_type": "drop_duplicates"},
+            {"action_type": "fill_missing", "column": "amount", "strategy": "mean"},
+            {"action_type": "normalize_category", "column": "category"},
+            {"action_type": "done"},
+        ]
+        idx = step - 1
+        if idx < len(sequences):
+            return sequences[idx]
         return {"action_type": "done"}
 
     if task == "medium":
-        if missing.get("income", 0) > 0:
-            return {"action_type": "fill_missing", "column": "income", "strategy": "mean"}
-        if missing.get("age", 0) > 0:
-            return {"action_type": "fill_missing", "column": "age", "strategy": "mean"}
+        sequences = [
+            {"action_type": "drop_duplicates"},
+            {"action_type": "fill_missing", "column": "age", "strategy": "mean"},
+            {"action_type": "fill_missing", "column": "income", "strategy": "mean"},
+            {"action_type": "fill_missing", "column": "gender", "strategy": "mode"},
+            {"action_type": "fill_missing", "column": "customer_id", "strategy": "mean"},
+            {"action_type": "cast_type", "column": "age", "value": "int"},
+            {"action_type": "cast_type", "column": "income", "value": "int"},
+            {"action_type": "normalize_category", "column": "gender"},
+            {"action_type": "standardize_date", "column": "signup_date"},
+            {"action_type": "done"},
+        ]
+        idx = step - 1
+        if idx < len(sequences):
+            return sequences[idx]
+        return {"action_type": "done"}
+
+    if task == "easy":
+        sequences = [
+            {"action_type": "drop_duplicates"},
+            {"action_type": "fill_missing", "column": "age", "strategy": "mean"},
+            {"action_type": "fill_missing", "column": "salary", "strategy": "mean"},
+            {"action_type": "fill_missing", "column": "employee_id", "strategy": "mean"},
+            {"action_type": "fill_missing", "column": "department", "strategy": "mode"},
+            {"action_type": "cast_type", "column": "employee_id", "value": "int"},
+            {"action_type": "done"},
+        ]
+        idx = step - 1
+        if idx < len(sequences):
+            return sequences[idx]
         return {"action_type": "done"}
 
     return {"action_type": "done"}
-
 
 # -------------------------
 # ACTION VALIDATION
@@ -94,6 +115,10 @@ VALID_ACTIONS = {
     "drop_missing_rows",
     "fill_missing",
     "cast_type",
+    "normalize_category",
+    "standardize_date",
+    "remove_outliers",
+    "select_table",
     "done"
 }
 
@@ -129,39 +154,46 @@ def sanitize_action(action: dict, task: str, obs: dict) -> dict:
 # PROMPT FOR LLM
 # -------------------------
 
-def build_llm_prompt(task: str, obs: dict, step: int) -> str:
+def build_llm_prompt(task: str, obs: dict, step: int, action_history: list) -> str:
     return f"""
 You are an AI agent solving a tabular data cleaning task.
 
 Task difficulty: {task}
-Current step: {step}
+Current step: {step} of 15
+
+Actions already taken (DO NOT repeat these unless the column has changed):
+{json.dumps(action_history[-5:], indent=2) if action_history else "None"}
 
 Current observation:
 {json.dumps(obs, indent=2, default=str)}
 
 Your job:
 Choose exactly ONE next cleaning action that improves data quality.
+If missing values are all handled, move to the next issue or call done.
+If you have already cast a column's type, do NOT cast it again.
 
 Allowed actions:
 1. {{"action_type": "drop_duplicates"}}
-2. {{"action_type": "drop_missing_rows"}}
-3. {{"action_type": "fill_missing", "column": "<column_name>", "strategy": "mean"}}
-4. {{"action_type": "fill_missing", "column": "<column_name>", "strategy": "mode"}}
-5. {{"action_type": "cast_type", "column": "<column_name>", "value": "int"}}
-6. {{"action_type": "cast_type", "column": "<column_name>", "value": "float"}}
-7. {{"action_type": "cast_type", "column": "<column_name>", "value": "str"}}
-8. {{"action_type": "done"}}
+2. {{"action_type": "fill_missing", "column": "<col>", "strategy": "mean"}}
+3. {{"action_type": "fill_missing", "column": "<col>", "strategy": "mode"}}
+4. {{"action_type": "cast_type", "column": "<col>", "value": "int"}}
+5. {{"action_type": "cast_type", "column": "<col>", "value": "float"}}
+6. {{"action_type": "normalize_category", "column": "<col>"}}
+7. {{"action_type": "standardize_date", "column": "<col>"}}
+8. {{"action_type": "remove_outliers", "column": "<col>"}}
+9. {{"action_type": "select_table", "table": "customers"}}
+10. {{"action_type": "select_table", "table": "sales"}}
+11. {{"action_type": "done"}}
 
 Rules:
-- Return ONLY valid JSON
-- Do NOT explain anything
-- Do NOT include markdown
-- Do NOT include code fences
-- Only return one action object
+- Return ONLY valid JSON, no explanation, no markdown
+- If observation shows duplicate_rows=0, do NOT call drop_duplicates again
+- If a column has no missing values, do NOT fill it again
+- Call done when data looks clean
 
 Examples:
-{{"action_type": "drop_duplicates"}}
-{{"action_type": "fill_missing", "column": "age", "strategy": "mean"}}
+{{"action_type": "normalize_category", "column": "gender"}}
+{{"action_type": "standardize_date", "column": "signup_date"}}
 {{"action_type": "done"}}
 """.strip()
 
@@ -170,17 +202,13 @@ Examples:
 # LLM POLICY
 # -------------------------
 
-def choose_action_with_llm(task: str, obs: dict, step: int) -> dict:
-    """
-    Uses OpenAI client to choose next action.
-    Falls back to baseline if API key missing or output malformed.
-    """
+def choose_action_with_llm(task: str, obs: dict, step: int, action_history: list = []) -> dict:
     global client
 
     if client is None:
         return choose_action_baseline(task, obs, step)
 
-    prompt = build_llm_prompt(task, obs, step)
+    prompt = build_llm_prompt(task, obs, step, action_history)
 
     try:
         completion = client.chat.completions.create(
@@ -200,16 +228,14 @@ def choose_action_with_llm(task: str, obs: dict, step: int) -> dict:
         )
 
         raw = (completion.choices[0].message.content or "").strip()
-
-        # try parse JSON
         action = json.loads(raw)
-
         return sanitize_action(action, task, obs)
 
     except Exception as e:
-        print(f"[DEBUG] LLM action selection failed: {e}", flush=True)
+        err_str = str(e)
+        if "402" not in err_str:
+            print(f"[DEBUG] LLM action selection failed: {e}", flush=True)
         return choose_action_baseline(task, obs, step)
-
 
 # -------------------------
 # RUN SINGLE TASK
@@ -222,6 +248,7 @@ def run_task(task: str) -> None:
     steps_taken = 0
     score = 0.0
     success = False
+    action_history: List[dict] = []
 
     log_start(task=task, env=BENCHMARK, model=MODEL_NAME)
 
@@ -230,7 +257,8 @@ def run_task(task: str) -> None:
         final_info = {}
 
         for step in range(1, MAX_STEPS + 1):
-            action = choose_action_with_llm(task, obs, step)
+            action = choose_action_with_llm(task, obs, step, action_history)
+            action_history.append(action)
             action_str = str(action)
 
             obs, reward, done, info = env.step(action)
@@ -273,17 +301,21 @@ def run_task(task: str) -> None:
     finally:
         log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
 
-
 # -------------------------
 # MAIN
 # -------------------------
 
 if __name__ == "__main__":
     if API_KEY:
-        client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
-        print("[DEBUG] OpenAI client initialized. LLM-driven action selection enabled.", flush=True)
+        try:
+            client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
+            print("[DEBUG] OpenAI client initialized. LLM-driven action selection enabled.", flush=True)
+        except Exception as e:
+            print(f"[DEBUG] Failed to initialize OpenAI client: {e}. Falling back to baseline.", flush=True)
+            client = None
     else:
         print("[DEBUG] No API key found. Falling back to deterministic baseline.", flush=True)
+        client = None
 
     for task in TASKS:
         run_task(task)

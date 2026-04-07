@@ -1,90 +1,85 @@
 # env/grader.py
-
 import pandas as pd
 import numpy as np
 
 
-# -------------------------------
-# BASIC CHECK FUNCTIONS
-# -------------------------------
-
 def check_no_missing(df):
-    return df.isnull().sum().sum() == 0
+    total = df.isnull().sum().sum()
+    total_cells = df.shape[0] * df.shape[1]
+    if total_cells == 0:
+        return 1.0
+    return round(1.0 - (total / total_cells), 3)
 
 
 def check_no_duplicates(df):
-    return df.duplicated().sum() == 0
+    return 1.0 if df.duplicated().sum() == 0 else 0.0
 
 
 def check_types(df, expected_schema):
     correct = 0
     total = len(expected_schema)
-
     for col, expected_type in expected_schema.items():
         if col not in df.columns:
             continue
-
         actual_type = str(df[col].dtype)
-
-        # allow flexibility
-        if expected_type == "int" and "int" in actual_type:
+        if expected_type == "int" and "int" in actual_type.lower():
             correct += 1
-        elif expected_type == "float" and "float" in actual_type:
+        elif expected_type == "float" and "float" in actual_type.lower():
             correct += 1
         elif expected_type in ["object", "str"] and ("object" in actual_type or "str" in actual_type):
             correct += 1
-        elif expected_type == "datetime" and "datetime" in actual_type:
+        elif expected_type == "datetime" and "datetime" in actual_type.lower():
             correct += 1
+    return correct / total if total > 0 else 0.0
 
-    return correct / total if total > 0 else 0
 
-
-def check_normalized_categories(df, column):
+def check_normalized_categories(df, column, canonical_values):
+    """Returns fraction of non-null values that match canonical form exactly."""
     if column not in df.columns:
-        return 0
-
-    values = df[column].dropna().unique()
-
-    # crude normalization check
-    normalized = [str(v).lower() for v in values]
-
-    return len(set(normalized)) <= len(values)
+        return 0.0
+    valid = df[column].dropna()
+    if len(valid) == 0:
+        return 0.0
+    matches = valid.isin(canonical_values).mean()
+    return round(float(matches), 3)
 
 
 def check_valid_dates(df, column):
     if column not in df.columns:
-        return False
-
+        return 0.0
     try:
-        pd.to_datetime(df[column])
-        return True
-    except:
-        return False
+        parsed = pd.to_datetime(df[column], errors="coerce")
+        valid_frac = parsed.notna().mean()
+        return round(float(valid_frac), 3)
+    except Exception:
+        return 0.0
 
 
 def check_outliers(df, column):
     if column not in df.columns:
-        return False
-
+        return 0.0
     if not np.issubdtype(df[column].dtype, np.number):
-        return False
-
+        return 0.0
     q1 = df[column].quantile(0.25)
     q3 = df[column].quantile(0.75)
     iqr = q3 - q1
+    outlier_mask = (df[column] < q1 - 1.5 * iqr) | (df[column] > q3 + 1.5 * iqr)
+    outlier_frac = outlier_mask.mean()
+    return round(1.0 - float(outlier_frac), 3)
 
-    outliers = df[(df[column] < q1 - 1.5 * iqr) | (df[column] > q3 + 1.5 * iqr)]
 
-    return len(outliers) == 0
+def check_row_retention(df, original_count):
+    if original_count == 0:
+        return 1.0
+    retention = len(df) / original_count
+    return round(min(retention, 1.0), 3)
 
-
-# -------------------------------
-# MAIN GRADER
-# -------------------------------
 
 def grade(data, metadata):
     checks = metadata.get("checks", [])
     expected_schema = metadata.get("expected_schema", {})
+    original_counts = metadata.get("original_row_counts", {})
+    weights = metadata.get("weights", {})
 
     results = {}
 
@@ -92,82 +87,72 @@ def grade(data, metadata):
     # SINGLE TABLE
     # -----------------------
     if isinstance(data, pd.DataFrame):
+        orig_count = original_counts.get("main", len(data))
 
         for check in checks:
             if check == "no_missing_values":
                 results[check] = check_no_missing(data)
-
             elif check == "no_duplicates":
                 results[check] = check_no_duplicates(data)
-
             elif check == "correct_types":
                 results[check] = check_types(data, expected_schema)
-
             elif check == "normalized_categories":
-                # assume gender column for medium
-                results[check] = check_normalized_categories(data, "gender")
-
+                results[check] = check_normalized_categories(data, "gender", {"Male", "Female"})
             elif check == "valid_dates":
                 results[check] = check_valid_dates(data, "signup_date")
-
+            elif check == "row_retention":
+                results[check] = check_row_retention(data, orig_count)
             else:
-                results[check] = False
+                results[check] = 0.0
 
     # -----------------------
-    # MULTI TABLE (HARD TASK)
+    # MULTI TABLE (HARD)
     # -----------------------
     elif isinstance(data, dict):
-
-        customers = data.get("customers")
-        sales = data.get("sales")
+        customers = data.get("customers", pd.DataFrame())
+        sales = data.get("sales", pd.DataFrame())
 
         for check in checks:
-
             if check == "no_missing_values":
-                results[check] = (
-                    check_no_missing(customers) and
-                    check_no_missing(sales)
-                )
-
+                c = check_no_missing(customers)
+                s = check_no_missing(sales)
+                results[check] = round((c + s) / 2, 3)
             elif check == "no_duplicates":
-                results[check] = (
-                    check_no_duplicates(customers) and
-                    check_no_duplicates(sales)
-                )
-
+                c = check_no_duplicates(customers)
+                s = check_no_duplicates(sales)
+                results[check] = round((c + s) / 2, 3)
             elif check == "no_outliers":
                 results[check] = check_outliers(sales, "amount")
-
             elif check == "normalized_categories":
-                results[check] = check_normalized_categories(sales, "category")
-
+                results[check] = check_normalized_categories(
+                    sales, "category", {"Electronics", "Clothing", "Food"}
+                )
             elif check == "valid_merge":
                 if "customer_id" in customers.columns and "customer_id" in sales.columns:
                     merged = pd.merge(customers, sales, on="customer_id", how="inner")
-                    results[check] = len(merged) > 0
+                    expected_rows = len(customers) * 0.8
+                    results[check] = 1.0 if len(merged) >= expected_rows else round(len(merged) / max(len(customers), 1), 3)
                 else:
-                    results[check] = False
-
+                    results[check] = 0.0
             else:
-                results[check] = False
+                results[check] = 0.0
 
     else:
         return {"score": 0.0, "details": {"error": "Invalid data format"}}
 
     # -----------------------
-    # SCORE CALCULATION
+    # WEIGHTED SCORE
     # -----------------------
+    total_weight = 0.0
+    weighted_sum = 0.0
 
-    total_checks = len(results)
-    passed = 0
+    for check, result in results.items():
+        w = weights.get(check, 1.0)
+        val = float(result) if isinstance(result, (int, float, bool)) else 0.0
+        weighted_sum += w * val
+        total_weight += w
 
-    for v in results.values():
-        if isinstance(v, bool) and v:
-            passed += 1
-        elif isinstance(v, float):
-            passed += v
-
-    score = passed / total_checks if total_checks > 0 else 0
+    score = weighted_sum / total_weight if total_weight > 0 else 0.0
 
     return {
         "score": round(score, 3),

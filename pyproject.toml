@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "opendataclean"
+version = "0.1.0"
+description = "Tabular data cleaning benchmark for AI agents"
+requires-python = ">=3.10"
+dependencies = [
+    "openenv-core",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "pandas",
+    "numpy",
+    "python-dotenv",
+    "openai",
+    "pydantic>=2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["env*", "tasks*", "server*"]

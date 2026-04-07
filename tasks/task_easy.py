@@ -20,6 +20,17 @@ def load_easy_task():
     return {
         "data": df,
         "metadata": {
+            "original_row_counts": {"main": len(df)},
+            "weights": {
+                "no_missing_values": 1.0,
+                "no_duplicates": 1.0,
+                "row_retention": 0.5,
+            },
+            "checks": [
+                "no_missing_values",
+                "no_duplicates",
+                "row_retention",
+            ],
             "task_id": "easy",
             "description": "Clean missing values and remove duplicates",
             "expected_schema": {

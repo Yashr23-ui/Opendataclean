@@ -38,6 +38,14 @@ def load_hard_task():
             "sales": sales
         },
         "metadata": {
+
+            "weights": {
+                "no_missing_values": 1.0,
+                "no_duplicates": 1.0,
+                "no_outliers": 1.5,
+                "normalized_categories": 1.5,
+                "valid_merge": 2.0,
+            },
             "task_id": "hard",
             "description": "Clean, normalize, and merge multiple tables",
             "expected_schema": {
