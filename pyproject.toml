@@ -19,6 +19,9 @@ dependencies = [
     "pydantic>=2.0",
 ]
 
+[project.scripts]
+server = "server.app:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["env*", "tasks*", "server*"]
