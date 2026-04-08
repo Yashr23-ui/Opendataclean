@@ -152,9 +152,10 @@ def grade(data, metadata):
         weighted_sum += w * val
         total_weight += w
 
-    score = weighted_sum / total_weight if total_weight > 0 else 0.0
+    final_score = weighted_sum / total_weight if total_weight > 0 else 0.0
+    final_score = max(0.001, min(0.999, final_score))
 
     return {
-        "score": round(score, 3),
+        "score": round(final_score, 3),
         "details": results
     }

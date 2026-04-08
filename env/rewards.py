@@ -1,22 +1,41 @@
 # env/rewards.py
 import pandas as pd
 
+CANONICAL_VALUES = {"Male", "Female", "Electronics", "Clothing", "Food"}
+
 
 def compute_dirtiness(data):
     if isinstance(data, pd.DataFrame):
         missing = data.isnull().mean().mean()
         duplicates = data.duplicated().mean()
-        return missing * 0.5 + duplicates * 0.5
+
+        # Category noise — gives reward signal for normalize_category action
+        category_noise = 0.0
+        for col in data.select_dtypes(include="object").columns:
+            vals = data[col].dropna()
+            if len(vals) > 0:
+                noise = 1.0 - vals.isin(CANONICAL_VALUES).mean()
+                category_noise = max(category_noise, noise * 0.3)
+
+        return missing * 0.4 + duplicates * 0.3 + category_noise * 0.3
 
     elif isinstance(data, dict):
-        total = 0
+        total = 0.0
         count = 0
         for _, df in data.items():
             missing = df.isnull().mean().mean()
             duplicates = df.duplicated().mean()
-            total += missing * 0.5 + duplicates * 0.5
+
+            category_noise = 0.0
+            for col in df.select_dtypes(include="object").columns:
+                vals = df[col].dropna()
+                if len(vals) > 0:
+                    noise = 1.0 - vals.isin(CANONICAL_VALUES).mean()
+                    category_noise = max(category_noise, noise * 0.3)
+
+            total += missing * 0.4 + duplicates * 0.3 + category_noise * 0.3
             count += 1
-        return total / count if count > 0 else 0
+        return total / count if count > 0 else 0.0
 
     return 1.0
 
@@ -24,7 +43,6 @@ def compute_dirtiness(data):
 def compute_reward(prev_score, new_score, data, original_row_count):
     progress = prev_score - new_score
 
-    # Row retention penalty
     retention_penalty = 0.0
     if original_row_count is not None:
         if isinstance(data, pd.DataFrame):

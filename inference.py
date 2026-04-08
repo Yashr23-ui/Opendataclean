@@ -246,7 +246,7 @@ def run_task(task: str) -> None:
 
     rewards: List[float] = []
     steps_taken = 0
-    score = 0.0
+    score = 0.001
     success = False
     action_history: List[dict] = []
 
@@ -280,11 +280,11 @@ def run_task(task: str) -> None:
                 break
 
         if "final_grade" in final_info:
-            score = float(final_info["final_grade"]["score"])
+            raw_score = final_info["final_grade"].get("score", 0.0)
+            score = max(0.001, min(0.999,float(raw_score)))
         else:
-            score = 0.0
-
-        score = max(0.0, min(1.0, score))
+            score = 0.001
+            
         success = score >= SUCCESS_SCORE_THRESHOLD
 
     except Exception as exc:
@@ -296,7 +296,7 @@ def run_task(task: str) -> None:
             error=str(exc)
         )
         success = False
-        score = 0.0
+        score = 0.001
 
     finally:
         log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
