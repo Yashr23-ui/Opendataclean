@@ -369,11 +369,15 @@ class OpenDataCleanEnv(_BaseEnv):
         elif action_type == "standardize_date":
             if col and col in df.columns:
                 try:
+                    # pandas 3.x removed infer_datetime_format; use format='mixed' instead
                     df[col] = pd.to_datetime(
-                        df[col], infer_datetime_format=True, errors="coerce"
+                        df[col], format="mixed", dayfirst=False, errors="coerce"
                     )
                 except Exception:
-                    pass
+                    try:
+                        df[col] = pd.to_datetime(df[col], errors="coerce")
+                    except Exception:
+                        pass
 
         elif action_type == "remove_outliers":
             if col and col in df.columns and pd.api.types.is_numeric_dtype(df[col]):

@@ -54,7 +54,7 @@ def _infer_intended_dtype(series: pd.Series) -> str:
         pass
     # Try datetime
     try:
-        pd.to_datetime(non_null, infer_datetime_format=True, errors="raise")
+        pd.to_datetime(non_null, format="mixed", dayfirst=False, errors="raise")
         return "datetime64[ns]"
     except Exception:
         pass

@@ -241,11 +241,6 @@ class DatasetGenerator:
             df = self._inject_missing(df, cfg.missing_rate, rng_np)
             cm["missing"] = cfg.missing_rate
 
-        if "duplicates" not in skip and cfg.duplicate_rate > 0:
-            before = len(df)
-            df = self._inject_duplicates(df, cfg.duplicate_rate, rng_np)
-            cm["duplicates"] = len(df) - before
-
         if "outliers" not in skip and cfg.outlier_rate > 0:
             df, out_cols = self._inject_outliers(df, cfg.outlier_rate, rng_np)
             if out_cols:
@@ -264,6 +259,12 @@ class DatasetGenerator:
         if cfg.date_format_mix and "signup_date" in df.columns:
             df = self._inject_date_format_mix(df, "signup_date", rng_py)
             cm["date_format_mix"] = ["signup_date"]
+
+        # Inject duplicates LAST so they exactly copy the noisy rows and remain detectable
+        if "duplicates" not in skip and cfg.duplicate_rate > 0:
+            before = len(df)
+            df = self._inject_duplicates(df, cfg.duplicate_rate, rng_np)
+            cm["duplicates"] = len(df) - before
 
         return df, cm
 

@@ -138,9 +138,17 @@ def _evaluate_action(
     if action_type == "standardize_date":
         if not col or col not in dfb.columns:
             return R_WRONG
-        before_valid = pd.to_datetime(dfb[col], errors="coerce").notna().sum()
+        
+        was_datetime = pd.api.types.is_datetime64_any_dtype(dfb[col])
+        is_datetime  = pd.api.types.is_datetime64_any_dtype(dfa[col]) if col in dfa.columns else False
+        
+        if not was_datetime and is_datetime:
+            return R_CORRECT
+            
+        # Fallback metric
+        before_valid = pd.to_datetime(dfb[col], format="mixed", dayfirst=False, errors="coerce").notna().sum()
         after_valid  = (
-            pd.to_datetime(dfa[col], errors="coerce").notna().sum()
+            pd.to_datetime(dfa[col], format="mixed", dayfirst=False, errors="coerce").notna().sum()
             if col in dfa.columns else before_valid
         )
         return R_CORRECT if after_valid > before_valid else R_WRONG
