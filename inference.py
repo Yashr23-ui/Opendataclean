@@ -52,10 +52,10 @@ def log_step(
     )
 
 
-def log_end(success: bool, steps: int, rewards: List[float]) -> None:
+def log_end(success: bool, score: float, steps: int, rewards: List[float]) -> None:
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
     print(
-        f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
+        f"[END] success={str(success).lower()} score={score:.3f} steps={steps} rewards={rewards_str}",
         flush=True,
     )
 
@@ -337,7 +337,7 @@ def run_task(task: str) -> None:
         success, score = False, 0.001
 
     finally:
-        log_end(success=success, steps=steps_taken, rewards=rewards)
+        log_end(success=success, score=score, steps=steps_taken, rewards=rewards)
         submit_to_leaderboard(
             task=task, score=score,
             steps=steps_taken, rewards=rewards,
