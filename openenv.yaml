@@ -35,4 +35,4 @@ observation_space:
   type: structured
   schema: DataCleanObservation
 
-reward_range: [-1.0, 1.0]
+reward_range: [-0.2, 0.1]

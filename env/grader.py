@@ -80,6 +80,30 @@ def check_row_retention(df, original_count):
     return _clamp(round(min(retention, 1.0), 3))
 
 
+# Canonical category sets per column -- used to grade normalization
+_CANONICAL_SETS = {
+    "gender":     {"Male", "Female"},
+    "department": {"HR", "Tech", "Sales", "Finance", "Legal"},
+    "region":     {"North", "South", "East", "West"},
+    "category":   {"Electronics", "Clothing", "Food"},
+    "city":       {"Delhi", "Mumbai", "Bangalore", "Chennai", "Hyderabad"},
+}
+
+
+def _check_all_normalized_categories(df):
+    """
+    Check normalization across all known categorical columns present in df.
+    Returns average score across all matched columns.
+    """
+    scores = []
+    for col, canonical in _CANONICAL_SETS.items():
+        if col in df.columns:
+            scores.append(check_normalized_categories(df, col, canonical))
+    if not scores:
+        return _clamp(1.0)  # No categorical columns to check
+    return _clamp(round(sum(scores) / len(scores), 3))
+
+
 def grade(data, metadata):
     checks = metadata.get("checks", [])
     expected_schema = metadata.get("expected_schema", {})
@@ -102,7 +126,8 @@ def grade(data, metadata):
             elif check == "correct_types":
                 results[check] = check_types(data, expected_schema)
             elif check == "normalized_categories":
-                results[check] = check_normalized_categories(data, "gender", {"Male", "Female"})
+                # FIX: check all known categorical columns present, not just "gender"
+                results[check] = _check_all_normalized_categories(data)
             elif check == "valid_dates":
                 results[check] = check_valid_dates(data, "signup_date")
             elif check == "row_retention":
@@ -132,10 +157,14 @@ def grade(data, metadata):
                 results[check] = check_normalized_categories(
                     sales, "category", {"Electronics", "Clothing", "Food"}
                 )
+            elif check == "correct_types":
+                # Check types across both tables
+                c_score = check_types(customers, expected_schema)
+                s_score = check_types(sales, expected_schema)
+                results[check] = _clamp(round((c_score + s_score) / 2, 3))
             elif check == "valid_merge":
                 if "customer_id" in customers.columns and "customer_id" in sales.columns:
                     try:
-                        # Coerce to numeric to avoid float64 vs object dtype crash
                         c_tmp = customers.copy()
                         s_tmp = sales.copy()
                         c_tmp["customer_id"] = pd.to_numeric(c_tmp["customer_id"], errors="coerce")

@@ -20,7 +20,7 @@ client = OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN)
 BENCHMARK             = "OpenDataClean"
 TASKS                 = ["easy", "medium", "hard"]
 MAX_STEPS             = 15
-SUCCESS_SCORE_THRESHOLD = 0.30
+SUCCESS_SCORE_THRESHOLD = 0.5  # FIX: aligned with openenv.yaml hard threshold (lowest)
 
 # Leaderboard submission endpoint (running HF Space server)
 LEADERBOARD_URL = os.getenv(
@@ -94,6 +94,7 @@ def choose_action_baseline(task: str, obs: dict, step: int) -> dict:
             {"action_type": "drop_duplicates"},
             {"action_type": "fill_missing",        "column": "amount",      "strategy": "mean"},
             {"action_type": "normalize_category",  "column": "category"},
+            {"action_type": "remove_outliers",     "column": "amount"},
             {"action_type": "done"},
         ]
     elif task == "medium":
@@ -102,6 +103,7 @@ def choose_action_baseline(task: str, obs: dict, step: int) -> dict:
             {"action_type": "fill_missing",        "column": "age",         "strategy": "mean"},
             {"action_type": "fill_missing",        "column": "income",      "strategy": "mean"},
             {"action_type": "fill_missing",        "column": "gender",      "strategy": "mode"},
+            {"action_type": "fill_missing",        "column": "region",      "strategy": "mode"},  # FIX: added region
             {"action_type": "fill_missing",        "column": "customer_id", "strategy": "mean"},
             {"action_type": "cast_type",           "column": "age",         "value": "int"},
             {"action_type": "cast_type",           "column": "income",      "value": "int"},
@@ -116,6 +118,7 @@ def choose_action_baseline(task: str, obs: dict, step: int) -> dict:
             {"action_type": "fill_missing",  "column": "salary",      "strategy": "mean"},
             {"action_type": "fill_missing",  "column": "employee_id", "strategy": "mean"},
             {"action_type": "fill_missing",  "column": "department",  "strategy": "mode"},
+            {"action_type": "normalize_category", "column": "department"},
             {"action_type": "cast_type",     "column": "employee_id", "value": "int"},
             {"action_type": "done"},
         ]
@@ -143,16 +146,61 @@ def sanitize_action(action: dict, task: str, obs: dict, step: int) -> dict:
 
 # ── LLM prompt ────────────────────────────────────────────────────────────────
 
+def _flatten_obs_for_prompt(obs: dict, task: str) -> tuple[dict, dict, dict, dict, dict]:
+    """
+    FIX: Handle both single-table obs (easy/medium) and multi-table obs (hard).
+    Returns (missing_cols, type_errors, noise_info, outliers, val_counts).
+    """
+    if task == "hard" and any(k in obs for k in ("customers", "sales")):
+        # Aggregate signals from all tables
+        missing_cols = {}
+        type_errors  = {}
+        noise_info   = {}
+        outliers     = {}
+        val_counts   = {}
+        for table_name, tobs in obs.items():
+            if not isinstance(tobs, dict):
+                continue
+            for col, v in tobs.get("missing_per_column", {}).items():
+                if v > 0:
+                    missing_cols[f"{table_name}.{col}"] = v
+            for col, v in tobs.get("dtype_mismatches", {}).items():
+                if v:
+                    type_errors[f"{table_name}.{col}"] = v
+            for col, v in tobs.get("non_canonical_samples", {}).items():
+                noise_info[f"{table_name}.{col}"] = v
+            for col, v in tobs.get("outlier_counts", {}).items():
+                outliers[f"{table_name}.{col}"] = v
+            for col, v in tobs.get("value_counts", {}).items():
+                val_counts[f"{table_name}.{col}"] = v
+        return missing_cols, type_errors, noise_info, outliers, val_counts
+
+    # Single-table case
+    missing_cols = {c: v for c, v in obs.get("missing_per_column", {}).items() if v > 0}
+    type_errors  = {c: v for c, v in obs.get("dtype_mismatches", {}).items() if v}
+    noise_info   = obs.get("non_canonical_samples", {})
+    outliers     = obs.get("outlier_counts", {})
+    val_counts   = obs.get("value_counts", {})
+    return missing_cols, type_errors, noise_info, outliers, val_counts
+
+
 def build_llm_prompt(task: str, obs: dict, step: int, action_history: list) -> str:
-    # Surface the most useful signals for the LLM
-    if isinstance(obs, dict) and "shape" in obs:
-        missing_cols = {c: v for c, v in obs.get("missing_per_column", {}).items() if v > 0}
-        type_errors  = {c: v for c, v in obs.get("dtype_mismatches",   {}).items() if v}
-        noise_info   = obs.get("non_canonical_samples", {})
-        outliers     = obs.get("outlier_counts", {})
-        val_counts   = obs.get("value_counts", {})
-    else:
-        missing_cols = type_errors = noise_info = outliers = val_counts = {}
+    missing_cols, type_errors, noise_info, outliers, val_counts = _flatten_obs_for_prompt(obs, task)
+
+    # For hard task, show summary of each table
+    obs_summary = obs
+    if task == "hard" and any(k in obs for k in ("customers", "sales")):
+        obs_summary = {
+            table: {
+                "shape": tobs.get("shape"),
+                "total_missing": tobs.get("total_missing"),
+                "duplicate_rows": tobs.get("duplicate_rows"),
+                "outlier_counts": tobs.get("outlier_counts"),
+                "category_noise_fracs": tobs.get("category_noise_fracs"),
+            }
+            for table, tobs in obs.items()
+            if isinstance(tobs, dict)
+        }
 
     return f"""
 You are an AI agent solving a tabular data cleaning task.
@@ -167,7 +215,7 @@ Outlier counts per column    : {json.dumps(outliers)}
 Value counts (top-5 per col) : {json.dumps(val_counts)}
 
 === CURRENT OBSERVATION ===
-{json.dumps(obs, indent=2, default=str)[:2000]}
+{json.dumps(obs_summary, indent=2, default=str)[:2000]}
 
 === RECENT ACTIONS (avoid repeating) ===
 {json.dumps(action_history[-5:], indent=2) if action_history else "None"}
@@ -186,6 +234,7 @@ Allowed actions:
 {{"action_type": "done"}}
 
 Rules:
+- For hard task, use select_table to switch tables before operating on their columns
 - Do NOT drop_duplicates if duplicate_rows == 0
 - Do NOT fill_missing on a column with 0 missing
 - Call done when all obvious issues are resolved
@@ -233,8 +282,6 @@ def run_task(task: str) -> None:
     log_start(task=task, env=BENCHMARK, model=MODEL_NAME)
 
     try:
-        # reset() returns (obs_vec, info) when gymnasium is installed,
-        # or raw_obs dict on the legacy path
         reset_result = env.reset()
         if isinstance(reset_result, tuple):
             obs_vec, info = reset_result
@@ -243,7 +290,6 @@ def run_task(task: str) -> None:
             obs_vec = reset_result
             info    = {}
 
-        # For the LLM policy we still want the rich dict obs — read from env directly
         from env.observations import build_observation
         raw_obs    = build_observation(env.df)
         final_info: dict = {}
@@ -255,14 +301,12 @@ def run_task(task: str) -> None:
 
             step_result = env.step(action)
 
-            # Unpack 5-tuple or 4-tuple
             if len(step_result) == 5:
                 _, reward, terminated, truncated, info = step_result
                 done = terminated or truncated
             else:
                 _, reward, done, info = step_result
 
-            # Refresh rich obs for LLM
             raw_obs = build_observation(env.df)
 
             error = info.get("error")
@@ -283,7 +327,9 @@ def run_task(task: str) -> None:
         else:
             score = 0.001
 
-        success = score >= SUCCESS_SCORE_THRESHOLD
+        # Task-specific success thresholds aligned with openenv.yaml
+        thresholds = {"easy": 0.7, "medium": 0.6, "hard": 0.5}
+        success = score >= thresholds.get(task, SUCCESS_SCORE_THRESHOLD)
 
     except Exception as exc:
         log_step(step=steps_taken + 1, action="exception",
@@ -292,7 +338,6 @@ def run_task(task: str) -> None:
 
     finally:
         log_end(success=success, steps=steps_taken, rewards=rewards)
-        # Non-blocking leaderboard submission
         submit_to_leaderboard(
             task=task, score=score,
             steps=steps_taken, rewards=rewards,

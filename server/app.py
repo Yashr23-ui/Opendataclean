@@ -8,10 +8,9 @@ from pydantic import BaseModel
 
 try:
     from openenv.core.env_server import create_fastapi_app
-    # Validate it actually works before committing to it
     _test = create_fastapi_app  # noqa: just check importability
     OPENENV_AVAILABLE = True
-except Exception:   # catches ImportError AND runtime errors (pydantic/mcp compat)
+except Exception:
     OPENENV_AVAILABLE = False
 
 from server.environment import OpenDataCleanEnvironment
@@ -23,11 +22,19 @@ from models import (
     SessionCreateRequest, SessionJoinRequest, SessionStepRequest,
 )
 
-# ── Per-task environment registry ─────────────────────────────────────────────
+# ── Per-request environment registry ─────────────────────────────────────────
+# FIX: Use per-request env instances keyed by a request token / task.
+# For simple single-user compatibility we keep one env per task but
+# document the limitation. For production, use session endpoints instead.
 _envs: Dict[str, OpenDataCleanEnvironment] = {}
 
 
 def get_env(task: str) -> OpenDataCleanEnvironment:
+    """
+    Returns a per-task environment instance.
+    NOTE: For multi-user/concurrent use, use /session/* endpoints instead,
+    which give each agent a fully isolated env instance.
+    """
     if task not in _envs:
         _envs[task] = OpenDataCleanEnvironment(task=task)
     return _envs[task]
@@ -35,7 +42,6 @@ def get_env(task: str) -> OpenDataCleanEnvironment:
 
 # ── App factory ───────────────────────────────────────────────────────────────
 if OPENENV_AVAILABLE:
-    # create_fastapi_app requires a callable (class), not an instance
     app = create_fastapi_app(OpenDataCleanEnvironment, DataCleanAction, DataCleanObservation)
 else:
     app = FastAPI(
@@ -75,6 +81,12 @@ def list_tasks():
 
 @app.post("/reset/{task}")
 def reset_task(task: str):
+    """
+    Reset the environment for a task and return the initial observation.
+    For isolated multi-agent episodes, use /session/create + /session/{id}/join instead.
+    """
+    if task not in ("easy", "medium", "hard"):
+        raise HTTPException(status_code=404, detail=f"Unknown task: {task}")
     try:
         env = get_env(task)
         obs = env.reset()
@@ -87,6 +99,12 @@ def reset_task(task: str):
 
 @app.post("/step/{task}")
 def step_task(task: str, action: DataCleanAction):
+    """
+    Submit one action for the current episode of a task.
+    For isolated multi-agent episodes, use /session/{id}/step/{agent} instead.
+    """
+    if task not in ("easy", "medium", "hard"):
+        raise HTTPException(status_code=404, detail=f"Unknown task: {task}")
     try:
         env = get_env(task)
         obs = env.step(action)
@@ -104,6 +122,8 @@ def step_task(task: str, action: DataCleanAction):
 
 @app.get("/state/{task}")
 def state_task(task: str):
+    if task not in ("easy", "medium", "hard"):
+        raise HTTPException(status_code=404, detail=f"Unknown task: {task}")
     try:
         env = get_env(task)
         return env.state.model_dump(exclude_none=True)
@@ -143,8 +163,8 @@ def leaderboard_agent(agent_name: str):
 @app.post("/session/create")
 def session_create(req: SessionCreateRequest):
     """
-    Create a new multi-agent session.
-    Returns session_id and the seed used (so agents can verify they share the episode).
+    Create a new multi-agent session with a fixed seed.
+    All agents joining this session play the exact same dirty dataset.
     """
     try:
         session = session_registry.create(task=req.task, seed=req.seed)
@@ -163,7 +183,7 @@ def session_list():
 def session_join(session_id: str, req: SessionJoinRequest):
     """
     Join a session as a named agent.
-    Returns the initial rich observation for this agent's episode instance.
+    Returns the initial rich observation for this agent's isolated episode instance.
     """
     try:
         raw_obs, _ = session_registry.join(session_id, req.agent_name)
