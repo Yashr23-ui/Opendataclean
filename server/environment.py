@@ -90,13 +90,13 @@ class OpenDataCleanEnvironment(Environment):
         self._env         = OpenDataCleanEnv(task=task)
         self._task        = task
         self._episode_id  = str(uuid.uuid4())
-        self._last_score: float | None = None
+        self._last_score: float = 0.001
 
     # ── OpenEnv / HTTP API ────────────────────────────────────────────────────
 
     def reset(self) -> DataCleanObservation:
         self._episode_id = str(uuid.uuid4())
-        self._last_score = None
+        self._last_score = 0.001
 
         # Call env.reset() — works with both gymnasium and legacy signatures
         self._env.reset()

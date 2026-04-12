@@ -90,7 +90,7 @@ class DataCleanState(State):
     max_steps:    int            = 15
     done:         bool           = False
     active_table: Optional[str]  = None
-    score:        Optional[float]= None
+    score:        float          = 0.001
 
 
 # ── Leaderboard ───────────────────────────────────────────────────────────────
