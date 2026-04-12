@@ -18,6 +18,7 @@ OpenDataClean leverages procedurally generated corruptions on pandas DataFrames 
 
 ## 🛠 Features
 
+- **✅ Full OpenEnv Spec Compliance**: Implements the official specification entirely, including Pydantic-typed data schemas in `models.py`, `step()` / `reset()` / `state()` endpoints in the FastAPI app, agent-specific graders, and a deployed `openenv.yaml` schema wrapper.
 - **Gymnasium API**: Inherits `gymnasium.Env`, supports standard `reset()` and 5-tuple `step(action)` mechanisms.
 - **Procedural Generation**: Every episode spawns dynamically generated tabular noise (missing cells, duplication, type mismatches, category noise, and formatting corruption) using consistent seeds.
 - **Dense Step Evaluator**: Computes strict `[-0.10, +0.10]` incremental mathematical rewards based directly on the positive delta your agent actions apply to the dataset.
