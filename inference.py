@@ -2,33 +2,35 @@ import os
 import json
 from typing import List, Optional
 
-from dotenv import load_dotenv
 from openai import OpenAI
-
 from env.environment import OpenDataCleanEnv
 
-# -------------------------
-# LOAD ENV VARIABLES
-# -------------------------
-load_dotenv()
-
-API_KEY = os.getenv("HF_TOKEN") or os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY")
+# ── Environment variables (per guidelines) ────────────────────────────────────
 API_BASE_URL = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
 MODEL_NAME = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
+HF_TOKEN = os.getenv("HF_TOKEN")
+
+if HF_TOKEN is None:
+    raise ValueError("HF_TOKEN environment variable is required")
+
+# Initialize OpenAI client with HF_TOKEN as api_key (per guidelines)
+client = OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN)
 
 BENCHMARK = "OpenDataClean"
 TASKS = ["easy", "medium", "hard"]
-MAX_STEPS = 15   # was 5 — must match environment.py
+MAX_STEPS = 15
 SUCCESS_SCORE_THRESHOLD = 0.30
-
-client = None
 
 # -------------------------
 # LOGGING HELPERS
 # -------------------------
 
-def log_start(task: str, env: str, model: str) -> None:
-    print(f"[START] task={task} env={env} model={model}", flush=True)
+def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
+    rewards_str = ",".join(f"{r:.2f}" for r in rewards)
+    print(
+        f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
+        flush=True,
+    )
 
 
 def log_step(step: int, action: str, reward: float, done: bool, error: Optional[str]) -> None:
