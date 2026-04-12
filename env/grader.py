@@ -3,16 +3,21 @@ import pandas as pd
 import numpy as np
 
 
+def _clamp(value):
+    """Ensure score is strictly between 0 and 1 (exclusive)."""
+    return max(0.001, min(0.999, float(value)))
+
+
 def check_no_missing(df):
     total = df.isnull().sum().sum()
     total_cells = df.shape[0] * df.shape[1]
     if total_cells == 0:
-        return 1.0
-    return round(1.0 - (total / total_cells), 3)
+        return _clamp(1.0)
+    return _clamp(round(1.0 - (total / total_cells), 3))
 
 
 def check_no_duplicates(df):
-    return 1.0 if df.duplicated().sum() == 0 else 0.0
+    return _clamp(1.0 if df.duplicated().sum() == 0 else 0.0)
 
 
 def check_types(df, expected_schema):
@@ -30,49 +35,49 @@ def check_types(df, expected_schema):
             correct += 1
         elif expected_type == "datetime" and "datetime" in actual_type.lower():
             correct += 1
-    return correct / total if total > 0 else 0.0
+    return _clamp(correct / total if total > 0 else 0.0)
 
 
 def check_normalized_categories(df, column, canonical_values):
     """Returns fraction of non-null values that match canonical form exactly."""
     if column not in df.columns:
-        return 0.0
+        return _clamp(0.0)
     valid = df[column].dropna()
     if len(valid) == 0:
-        return 0.0
+        return _clamp(0.0)
     matches = valid.isin(canonical_values).mean()
-    return round(float(matches), 3)
+    return _clamp(round(float(matches), 3))
 
 
 def check_valid_dates(df, column):
     if column not in df.columns:
-        return 0.0
+        return _clamp(0.0)
     try:
         parsed = pd.to_datetime(df[column], errors="coerce")
         valid_frac = parsed.notna().mean()
-        return round(float(valid_frac), 3)
+        return _clamp(round(float(valid_frac), 3))
     except Exception:
-        return 0.0
+        return _clamp(0.0)
 
 
 def check_outliers(df, column):
     if column not in df.columns:
-        return 0.0
+        return _clamp(0.0)
     if not np.issubdtype(df[column].dtype, np.number):
-        return 0.0
+        return _clamp(0.0)
     q1 = df[column].quantile(0.25)
     q3 = df[column].quantile(0.75)
     iqr = q3 - q1
     outlier_mask = (df[column] < q1 - 1.5 * iqr) | (df[column] > q3 + 1.5 * iqr)
     outlier_frac = outlier_mask.mean()
-    return round(1.0 - float(outlier_frac), 3)
+    return _clamp(round(1.0 - float(outlier_frac), 3))
 
 
 def check_row_retention(df, original_count):
     if original_count == 0:
-        return 1.0
+        return _clamp(1.0)
     retention = len(df) / original_count
-    return round(min(retention, 1.0), 3)
+    return _clamp(round(min(retention, 1.0), 3))
 
 
 def grade(data, metadata):
@@ -103,7 +108,7 @@ def grade(data, metadata):
             elif check == "row_retention":
                 results[check] = check_row_retention(data, orig_count)
             else:
-                results[check] = 0.0
+                results[check] = _clamp(0.0)
 
     # -----------------------
     # MULTI TABLE (HARD)
@@ -116,11 +121,11 @@ def grade(data, metadata):
             if check == "no_missing_values":
                 c = check_no_missing(customers)
                 s = check_no_missing(sales)
-                results[check] = round((c + s) / 2, 3)
+                results[check] = _clamp(round((c + s) / 2, 3))
             elif check == "no_duplicates":
                 c = check_no_duplicates(customers)
                 s = check_no_duplicates(sales)
-                results[check] = round((c + s) / 2, 3)
+                results[check] = _clamp(round((c + s) / 2, 3))
             elif check == "no_outliers":
                 results[check] = check_outliers(sales, "amount")
             elif check == "normalized_categories":
@@ -137,14 +142,16 @@ def grade(data, metadata):
                         s_tmp["customer_id"] = pd.to_numeric(s_tmp["customer_id"], errors="coerce")
                         merged        = pd.merge(c_tmp, s_tmp, on="customer_id", how="inner")
                         expected_rows = len(customers) * 0.8
-                        results[check] = (1.0 if len(merged) >= expected_rows
-                                          else round(len(merged) / max(len(customers), 1), 3))
+                        results[check] = _clamp(
+                            1.0 if len(merged) >= expected_rows
+                            else round(len(merged) / max(len(customers), 1), 3)
+                        )
                     except Exception:
-                        results[check] = 0.0
+                        results[check] = _clamp(0.0)
                 else:
-                    results[check] = 0.0
+                    results[check] = _clamp(0.0)
             else:
-                results[check] = 0.0
+                results[check] = _clamp(0.0)
 
     else:
         return {"score": 0.001, "details": {"error": "Invalid data format"}}
@@ -162,7 +169,7 @@ def grade(data, metadata):
         total_weight += w
 
     final_score = weighted_sum / total_weight if total_weight > 0 else 0.0
-    final_score = max(0.001, min(0.999, final_score))
+    final_score = _clamp(final_score)
 
     return {
         "score": round(final_score, 3),
