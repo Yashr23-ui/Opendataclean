@@ -1,4 +1,3 @@
-# server/app.py
 from __future__ import annotations
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,7 +15,7 @@ except ImportError:
 from server.environment import OpenDataCleanEnvironment
 from models import DataCleanAction, DataCleanObservation, DataCleanState
 
-# ── Environment registry (one per task) ──────────────────────────────────────
+# ── Per-task environment registry ─────────────────────────────────────────────
 _envs: Dict[str, OpenDataCleanEnvironment] = {}
 
 def get_env(task: str) -> OpenDataCleanEnvironment:
@@ -26,8 +25,9 @@ def get_env(task: str) -> OpenDataCleanEnvironment:
 
 # ── Create app ────────────────────────────────────────────────────────────────
 if OPENENV_AVAILABLE:
-    # Use official OpenEnv app factory — gives /reset, /step, /state, /ws, /health
-    app = create_fastapi_app(OpenDataCleanEnvironment, DataCleanAction, DataCleanObservation)
+    # Use easy task as the default OpenEnv instance
+    _env_instance = OpenDataCleanEnvironment(task="easy")
+    app = create_fastapi_app(_env_instance, DataCleanAction, DataCleanObservation)
 else:
     app = FastAPI(
         title="OpenDataClean",
@@ -35,8 +35,7 @@ else:
         version="0.1.0",
     )
 
-# ── Extra endpoints (multi-task support + tasks list) ────────────────────────
-
+# ── Standard endpoints ────────────────────────────────────────────────────────
 @app.get("/")
 def root():
     return {"status": "ok", "env": "OpenDataClean", "version": "0.1.0"}
@@ -55,17 +54,7 @@ def list_tasks():
         ]
     }
 
-# Multi-task endpoints
-class ResetRequest(BaseModel):
-    task: str = "easy"
-
-class StepRequest(BaseModel):
-    task: str = "easy"
-    action: DataCleanAction
-
-class StateRequest(BaseModel):
-    task: str = "easy"
-
+# ── Multi-task endpoints ───────────────────────────────────────────────────────
 @app.post("/reset/{task}")
 def reset_task(task: str):
     try:
@@ -80,11 +69,12 @@ def reset_task(task: str):
 def step_task(task: str, action: DataCleanAction):
     try:
         env = get_env(task)
-        obs, reward, done = env.step(action)
+        obs = env.step(action)          # ✅ obs only, no tuple unpack
         return {
             "observation": obs.model_dump(exclude_none=True),
-            "reward": reward,
-            "done": done,
+            "reward": obs.reward,       # ✅ from obs
+            "done": obs.done,           # ✅ from obs
+            "info": obs.metadata,       # ✅ includes final_grade when done
         }
     except Exception as e:
         import traceback
