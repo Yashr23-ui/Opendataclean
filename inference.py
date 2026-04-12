@@ -5,27 +5,54 @@ from typing import List, Optional
 from openai import OpenAI
 from env.environment import OpenDataCleanEnv
 
-# ── Environment variables (per guidelines) ────────────────────────────────────
+# ── Environment variables (per hackathon guidelines) ──────────────────────────
 API_BASE_URL = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
-MODEL_NAME = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
-HF_TOKEN = os.getenv("HF_TOKEN")
+MODEL_NAME   = os.getenv("MODEL_NAME",   "Qwen/Qwen2.5-72B-Instruct")
+HF_TOKEN     = os.getenv("HF_TOKEN")
 
 if HF_TOKEN is None:
     raise ValueError("HF_TOKEN environment variable is required")
 
-# Initialize OpenAI client with HF_TOKEN as api_key (per guidelines)
+# OpenAI client (api_key = HF_TOKEN, per guidelines)
 client = OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN)
 
-BENCHMARK = "OpenDataClean"
-TASKS = ["easy", "medium", "hard"]
-MAX_STEPS = 15
+# ── Runtime constants ─────────────────────────────────────────────────────────
+BENCHMARK             = "OpenDataClean"
+TASKS                 = ["easy", "medium", "hard"]
+MAX_STEPS             = 15
 SUCCESS_SCORE_THRESHOLD = 0.30
 
-# -------------------------
-# LOGGING HELPERS
-# -------------------------
+# Leaderboard submission endpoint (running HF Space server)
+LEADERBOARD_URL = os.getenv(
+    "LEADERBOARD_URL",
+    "http://localhost:8000/leaderboard/submit",
+)
 
-def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
+VALID_ACTIONS = {
+    "drop_duplicates", "drop_missing_rows", "fill_missing", "cast_type",
+    "normalize_category", "standardize_date", "remove_outliers",
+    "select_table", "done",
+}
+
+
+# ── Output format (competition spec) ─────────────────────────────────────────
+
+def log_start(task: str, env: str, model: str) -> None:
+    print(f"[START] task={task} env={env} model={model}", flush=True)
+
+
+def log_step(
+    step: int, action: str, reward: float, done: bool, error: Optional[str]
+) -> None:
+    error_val = error if error else "null"
+    print(
+        f"[STEP] step={step} action={action} reward={reward:.2f} "
+        f"done={str(done).lower()} error={error_val}",
+        flush=True,
+    )
+
+
+def log_end(success: bool, steps: int, rewards: List[float]) -> None:
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
     print(
         f"[END] success={str(success).lower()} steps={steps} rewards={rewards_str}",
@@ -33,291 +60,248 @@ def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> No
     )
 
 
-def log_step(step: int, action: str, reward: float, done: bool, error: Optional[str]) -> None:
-    error_val = error if error else "null"
-    done_val = str(done).lower()
-    print(
-        f"[STEP] step={step} action={action} reward={reward:.2f} done={done_val} error={error_val}",
-        flush=True,
-    )
+# ── Leaderboard submission (non-blocking) ─────────────────────────────────────
+
+def submit_to_leaderboard(
+    task: str, score: float, steps: int, rewards: List[float], seed: int | None = None
+) -> None:
+    try:
+        import requests
+        payload = {
+            "agent_name":  f"llm-{MODEL_NAME.split('/')[-1].lower()[:20]}",
+            "model":       MODEL_NAME,
+            "task":        task,
+            "score":       round(score, 4),
+            "steps":       steps,
+            "rewards_sum": round(sum(rewards), 4),
+            "seed":        seed,
+        }
+        requests.post(LEADERBOARD_URL, json=payload, timeout=5)
+    except Exception:
+        pass   # never fail inference due to leaderboard issues
 
 
-def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
-    rewards_str = ",".join(f"{r:.2f}" for r in rewards)
-    print(
-        f"[END] success={str(success).lower()} steps={steps} score={score:.3f} rewards={rewards_str}",
-        flush=True,
-    )
-
-
-# -------------------------
-# BASELINE FALLBACK POLICY
-# -------------------------
+# ── Baseline fallback policy (deterministic) ──────────────────────────────────
 
 def choose_action_baseline(task: str, obs: dict, step: int) -> dict:
-    """Smart deterministic fallback policy."""
-
+    """Smart deterministic fallback — runs if LLM call fails."""
     if task == "hard":
-        sequences = [
-            {"action_type": "select_table", "table": "customers"},
+        seq = [
+            {"action_type": "select_table",       "table": "customers"},
             {"action_type": "drop_duplicates"},
-            {"action_type": "fill_missing", "column": "customer_id", "strategy": "mean"},
-            {"action_type": "select_table", "table": "sales"},
+            {"action_type": "fill_missing",        "column": "customer_id", "strategy": "mean"},
+            {"action_type": "select_table",        "table": "sales"},
             {"action_type": "drop_duplicates"},
-            {"action_type": "fill_missing", "column": "amount", "strategy": "mean"},
-            {"action_type": "normalize_category", "column": "category"},
+            {"action_type": "fill_missing",        "column": "amount",      "strategy": "mean"},
+            {"action_type": "normalize_category",  "column": "category"},
             {"action_type": "done"},
         ]
-        idx = step - 1
-        if idx < len(sequences):
-            return sequences[idx]
-        return {"action_type": "done"}
-
-    if task == "medium":
-        sequences = [
+    elif task == "medium":
+        seq = [
             {"action_type": "drop_duplicates"},
-            {"action_type": "fill_missing", "column": "age", "strategy": "mean"},
-            {"action_type": "fill_missing", "column": "income", "strategy": "mean"},
-            {"action_type": "fill_missing", "column": "gender", "strategy": "mode"},
-            {"action_type": "fill_missing", "column": "customer_id", "strategy": "mean"},
-            {"action_type": "cast_type", "column": "age", "value": "int"},
-            {"action_type": "cast_type", "column": "income", "value": "int"},
-            {"action_type": "normalize_category", "column": "gender"},
-            {"action_type": "standardize_date", "column": "signup_date"},
+            {"action_type": "fill_missing",        "column": "age",         "strategy": "mean"},
+            {"action_type": "fill_missing",        "column": "income",      "strategy": "mean"},
+            {"action_type": "fill_missing",        "column": "gender",      "strategy": "mode"},
+            {"action_type": "fill_missing",        "column": "customer_id", "strategy": "mean"},
+            {"action_type": "cast_type",           "column": "age",         "value": "int"},
+            {"action_type": "cast_type",           "column": "income",      "value": "int"},
+            {"action_type": "normalize_category",  "column": "gender"},
+            {"action_type": "standardize_date",    "column": "signup_date"},
             {"action_type": "done"},
         ]
-        idx = step - 1
-        if idx < len(sequences):
-            return sequences[idx]
-        return {"action_type": "done"}
-
-    if task == "easy":
-        sequences = [
+    else:  # easy
+        seq = [
             {"action_type": "drop_duplicates"},
-            {"action_type": "fill_missing", "column": "age", "strategy": "mean"},
-            {"action_type": "fill_missing", "column": "salary", "strategy": "mean"},
-            {"action_type": "fill_missing", "column": "employee_id", "strategy": "mean"},
-            {"action_type": "fill_missing", "column": "department", "strategy": "mode"},
-            {"action_type": "cast_type", "column": "employee_id", "value": "int"},
+            {"action_type": "fill_missing",  "column": "age",         "strategy": "mean"},
+            {"action_type": "fill_missing",  "column": "salary",      "strategy": "mean"},
+            {"action_type": "fill_missing",  "column": "employee_id", "strategy": "mean"},
+            {"action_type": "fill_missing",  "column": "department",  "strategy": "mode"},
+            {"action_type": "cast_type",     "column": "employee_id", "value": "int"},
             {"action_type": "done"},
         ]
-        idx = step - 1
-        if idx < len(sequences):
-            return sequences[idx]
-        return {"action_type": "done"}
 
-    return {"action_type": "done"}
+    idx = step - 1
+    return seq[idx] if idx < len(seq) else {"action_type": "done"}
 
-# -------------------------
-# ACTION VALIDATION
-# -------------------------
 
-VALID_ACTIONS = {
-    "drop_duplicates",
-    "drop_missing_rows",
-    "fill_missing",
-    "cast_type",
-    "normalize_category",
-    "standardize_date",
-    "remove_outliers",
-    "select_table",
-    "done"
-}
+# ── Action sanitisation ───────────────────────────────────────────────────────
 
-def sanitize_action(action: dict, task: str, obs: dict) -> dict:
-    """
-    Ensures the action is valid for the environment.
-    Falls back if malformed.
-    """
+def sanitize_action(action: dict, task: str, obs: dict, step: int) -> dict:
     if not isinstance(action, dict):
-        return choose_action_baseline(task, obs, 1)
-
-    action_type = action.get("action_type")
-
-    if action_type not in VALID_ACTIONS:
-        return choose_action_baseline(task, obs, 1)
-
-    # normalize fill_missing
-    if action_type == "fill_missing":
+        return choose_action_baseline(task, obs, step)
+    if action.get("action_type") not in VALID_ACTIONS:
+        return choose_action_baseline(task, obs, step)
+    if action.get("action_type") == "fill_missing":
         if "column" not in action:
-            return choose_action_baseline(task, obs, 1)
-        if "strategy" not in action:
-            action["strategy"] = "mean"
-
-    # normalize cast_type
-    if action_type == "cast_type":
+            return choose_action_baseline(task, obs, step)
+        action.setdefault("strategy", "mean")
+    if action.get("action_type") == "cast_type":
         if "column" not in action or "value" not in action:
-            return choose_action_baseline(task, obs, 1)
-
+            return choose_action_baseline(task, obs, step)
     return action
 
 
-# -------------------------
-# PROMPT FOR LLM
-# -------------------------
+# ── LLM prompt ────────────────────────────────────────────────────────────────
 
 def build_llm_prompt(task: str, obs: dict, step: int, action_history: list) -> str:
+    # Surface the most useful signals for the LLM
+    if isinstance(obs, dict) and "shape" in obs:
+        missing_cols = {c: v for c, v in obs.get("missing_per_column", {}).items() if v > 0}
+        type_errors  = {c: v for c, v in obs.get("dtype_mismatches",   {}).items() if v}
+        noise_info   = obs.get("non_canonical_samples", {})
+        outliers     = obs.get("outlier_counts", {})
+        val_counts   = obs.get("value_counts", {})
+    else:
+        missing_cols = type_errors = noise_info = outliers = val_counts = {}
+
     return f"""
 You are an AI agent solving a tabular data cleaning task.
 
-Task difficulty: {task}
-Current step: {step} of 15
+Task: {task}  |  Step: {step}/{MAX_STEPS}
 
-Actions already taken (DO NOT repeat these unless the column has changed):
+=== ISSUES DETECTED ===
+Columns with missing values : {json.dumps(missing_cols)}
+Columns with dtype mismatches: {json.dumps(type_errors)}
+Category noise (non-canonical): {json.dumps(noise_info)}
+Outlier counts per column    : {json.dumps(outliers)}
+Value counts (top-5 per col) : {json.dumps(val_counts)}
+
+=== CURRENT OBSERVATION ===
+{json.dumps(obs, indent=2, default=str)[:2000]}
+
+=== RECENT ACTIONS (avoid repeating) ===
 {json.dumps(action_history[-5:], indent=2) if action_history else "None"}
 
-Current observation:
-{json.dumps(obs, indent=2, default=str)}
-
-Your job:
-Choose exactly ONE next cleaning action that improves data quality.
-If missing values are all handled, move to the next issue or call done.
-If you have already cast a column's type, do NOT cast it again.
+=== YOUR TASK ===
+Choose exactly ONE cleaning action. Return ONLY valid JSON, no markdown, no explanation.
 
 Allowed actions:
-1. {{"action_type": "drop_duplicates"}}
-2. {{"action_type": "fill_missing", "column": "<col>", "strategy": "mean"}}
-3. {{"action_type": "fill_missing", "column": "<col>", "strategy": "mode"}}
-4. {{"action_type": "cast_type", "column": "<col>", "value": "int"}}
-5. {{"action_type": "cast_type", "column": "<col>", "value": "float"}}
-6. {{"action_type": "normalize_category", "column": "<col>"}}
-7. {{"action_type": "standardize_date", "column": "<col>"}}
-8. {{"action_type": "remove_outliers", "column": "<col>"}}
-9. {{"action_type": "select_table", "table": "customers"}}
-10. {{"action_type": "select_table", "table": "sales"}}
-11. {{"action_type": "done"}}
+{{"action_type": "drop_duplicates"}}
+{{"action_type": "fill_missing", "column": "<col>", "strategy": "mean"|"mode"}}
+{{"action_type": "cast_type",    "column": "<col>", "value": "int"|"float"|"str"}}
+{{"action_type": "normalize_category", "column": "<col>"}}
+{{"action_type": "standardize_date",   "column": "<col>"}}
+{{"action_type": "remove_outliers",    "column": "<col>"}}
+{{"action_type": "select_table", "table": "customers"|"sales"}}
+{{"action_type": "done"}}
 
 Rules:
-- Return ONLY valid JSON, no explanation, no markdown
-- If observation shows duplicate_rows=0, do NOT call drop_duplicates again
-- If a column has no missing values, do NOT fill it again
-- Call done when data looks clean
-
-Examples:
-{{"action_type": "normalize_category", "column": "gender"}}
-{{"action_type": "standardize_date", "column": "signup_date"}}
-{{"action_type": "done"}}
+- Do NOT drop_duplicates if duplicate_rows == 0
+- Do NOT fill_missing on a column with 0 missing
+- Call done when all obvious issues are resolved
 """.strip()
 
 
-# -------------------------
-# LLM POLICY
-# -------------------------
+# ── LLM policy ────────────────────────────────────────────────────────────────
 
-def choose_action_with_llm(task: str, obs: dict, step: int, action_history: list = []) -> dict:
-    global client
-
-    if client is None:
-        return choose_action_baseline(task, obs, step)
-
+def choose_action_with_llm(
+    task: str, obs: dict, step: int, action_history: list = []
+) -> dict:
     prompt = build_llm_prompt(task, obs, step, action_history)
-
     try:
         completion = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a strict JSON-only data cleaning agent."
-                },
-                {
-                    "role": "user",
-                    "content": prompt
-                }
+            model    = MODEL_NAME,
+            messages = [
+                {"role": "system",
+                 "content": "You are a strict JSON-only data cleaning agent."},
+                {"role": "user", "content": prompt},
             ],
-            temperature=0.0,
-            max_tokens=120
+            temperature = 0.0,
+            max_tokens  = 120,
         )
-
-        raw = (completion.choices[0].message.content or "").strip()
+        raw    = (completion.choices[0].message.content or "").strip()
         action = json.loads(raw)
-        return sanitize_action(action, task, obs)
-
+        return sanitize_action(action, task, obs, step)
     except Exception as e:
-        err_str = str(e)
-        if "402" not in err_str:
-            print(f"[DEBUG] LLM action selection failed: {e}", flush=True)
+        if "402" not in str(e):
+            print(f"[DEBUG] LLM failed: {e}", flush=True)
         return choose_action_baseline(task, obs, step)
 
-# -------------------------
-# RUN SINGLE TASK
-# -------------------------
+
+# ── Single-task runner ────────────────────────────────────────────────────────
 
 def run_task(task: str) -> None:
-    env = OpenDataCleanEnv(task=task)
+    env = OpenDataCleanEnv(task=task, use_generator=True)
 
-    rewards: List[float] = []
-    steps_taken = 0
-    score = 0.001
-    success = False
-    action_history: List[dict] = []
+    rewards:        List[float] = []
+    steps_taken:    int         = 0
+    score:          float       = 0.001
+    success:        bool        = False
+    action_history: List[dict]  = []
+    episode_seed:   int | None  = None
 
     log_start(task=task, env=BENCHMARK, model=MODEL_NAME)
 
     try:
-        obs = env.reset()
-        final_info = {}
+        # reset() returns (obs_vec, info) when gymnasium is installed,
+        # or raw_obs dict on the legacy path
+        reset_result = env.reset()
+        if isinstance(reset_result, tuple):
+            obs_vec, info = reset_result
+            episode_seed  = info.get("seed")
+        else:
+            obs_vec = reset_result
+            info    = {}
+
+        # For the LLM policy we still want the rich dict obs — read from env directly
+        from env.observations import build_observation
+        raw_obs    = build_observation(env.df)
+        final_info: dict = {}
 
         for step in range(1, MAX_STEPS + 1):
-            action = choose_action_with_llm(task, obs, step, action_history)
+            action = choose_action_with_llm(task, raw_obs, step, action_history)
             action_history.append(action)
             action_str = str(action)
 
-            obs, reward, done, info = env.step(action)
+            step_result = env.step(action)
+
+            # Unpack 5-tuple or 4-tuple
+            if len(step_result) == 5:
+                _, reward, terminated, truncated, info = step_result
+                done = terminated or truncated
+            else:
+                _, reward, done, info = step_result
+
+            # Refresh rich obs for LLM
+            raw_obs = build_observation(env.df)
 
             error = info.get("error")
             rewards.append(float(reward))
             steps_taken = step
-            final_info = info
+            final_info  = info
 
-            log_step(
-                step=step,
-                action=action_str,
-                reward=float(reward),
-                done=bool(done),
-                error=error
-            )
+            log_step(step=step, action=action_str, reward=float(reward),
+                     done=done, error=error)
 
             if done:
                 break
 
         if "final_grade" in final_info:
-            raw_score = final_info["final_grade"].get("score", 0.0)
-            score = max(0.001, min(0.999,float(raw_score)))
+            score   = max(0.001, min(0.999, float(
+                final_info["final_grade"].get("score", 0.0)
+            )))
         else:
             score = 0.001
-            
+
         success = score >= SUCCESS_SCORE_THRESHOLD
 
     except Exception as exc:
-        log_step(
-            step=steps_taken + 1,
-            action="exception",
-            reward=0.0,
-            done=True,
-            error=str(exc)
-        )
-        success = False
-        score = 0.001
+        log_step(step=steps_taken + 1, action="exception",
+                 reward=0.0, done=True, error=str(exc))
+        success, score = False, 0.001
 
     finally:
-        log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
+        log_end(success=success, steps=steps_taken, rewards=rewards)
+        # Non-blocking leaderboard submission
+        submit_to_leaderboard(
+            task=task, score=score,
+            steps=steps_taken, rewards=rewards,
+            seed=episode_seed,
+        )
 
-# -------------------------
-# MAIN
-# -------------------------
+
+# ── Main ──────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    if API_KEY:
-        try:
-            client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
-            print("[DEBUG] OpenAI client initialized. LLM-driven action selection enabled.", flush=True)
-        except Exception as e:
-            print(f"[DEBUG] Failed to initialize OpenAI client: {e}. Falling back to baseline.", flush=True)
-            client = None
-    else:
-        print("[DEBUG] No API key found. Falling back to deterministic baseline.", flush=True)
-        client = None
-
     for task in TASKS:
         run_task(task)

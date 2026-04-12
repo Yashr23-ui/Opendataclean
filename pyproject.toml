@@ -4,7 +4,7 @@ build-backend = "setuptools.backends.legacy:build"
 
 [project]
 name = "opendataclean"
-version = "0.1.0"
+version = "2.0.0"
 description = "Tabular data cleaning benchmark for AI agents"
 requires-python = ">=3.10"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
     "python-dotenv",
     "openai",
     "pydantic>=2.0",
+    "gymnasium>=0.29",
 ]
 
 [project.scripts]

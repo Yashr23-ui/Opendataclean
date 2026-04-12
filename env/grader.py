@@ -129,9 +129,18 @@ def grade(data, metadata):
                 )
             elif check == "valid_merge":
                 if "customer_id" in customers.columns and "customer_id" in sales.columns:
-                    merged = pd.merge(customers, sales, on="customer_id", how="inner")
-                    expected_rows = len(customers) * 0.8
-                    results[check] = 1.0 if len(merged) >= expected_rows else round(len(merged) / max(len(customers), 1), 3)
+                    try:
+                        # Coerce to numeric to avoid float64 vs object dtype crash
+                        c_tmp = customers.copy()
+                        s_tmp = sales.copy()
+                        c_tmp["customer_id"] = pd.to_numeric(c_tmp["customer_id"], errors="coerce")
+                        s_tmp["customer_id"] = pd.to_numeric(s_tmp["customer_id"], errors="coerce")
+                        merged        = pd.merge(c_tmp, s_tmp, on="customer_id", how="inner")
+                        expected_rows = len(customers) * 0.8
+                        results[check] = (1.0 if len(merged) >= expected_rows
+                                          else round(len(merged) / max(len(customers), 1), 3))
+                    except Exception:
+                        results[check] = 0.0
                 else:
                     results[check] = 0.0
             else:
