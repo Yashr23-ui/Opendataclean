@@ -147,7 +147,7 @@ def grade(data, metadata):
                 results[check] = 0.0
 
     else:
-        return {"score": 0.0, "details": {"error": "Invalid data format"}}
+        return {"score": 0.001, "details": {"error": "Invalid data format"}}
 
     # -----------------------
     # WEIGHTED SCORE
